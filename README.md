@@ -1,221 +1,65 @@
-# 🏭 Causal Inference & Predictive Modeling for Injection Molding Quality Control
+# Causal models for injection moulding quality
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![DoWhy](https://img.shields.io/badge/DoWhy-v0.11.1-green.svg)](https://github.com/py-why/dowhy)
-[![DoubleML](https://img.shields.io/badge/DoubleML-v0.9.0-orange.svg)](https://docs.doubleml.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+This is the code from my MSc Data Science thesis at FAPS, FAU Erlangen-Nürnberg (September 2024 to February 2025): *Application and Validation of Causal Models in Manufacturing: A Case Study in Injection Molding*.
 
-> **A comprehensive framework for discovering, validating, and leveraging causal relationships in injection molding processes through expert-guided graph construction, rigorous statistical validation, and uncertainty-aware predictive modeling.**
+The question was simple: which process variables actually drive part quality in injection moulding, and can a model built on those causes also predict quality well? I worked with 303 production cycles from one injection moulding machine, each with 396 recorded variables, and used part weight as the quality measure. I took an expert-defined causal graph of the process, tested it against the data, estimated the effect of four process variables on part weight with several causal models, and then built prediction models on top of the graph that give an uncertainty range for every prediction.
 
----
+The best model predicts part weight with R² 0.9989 and a mean percentage error of 0.019% (RMSE 0.024 g on parts of about 98.5 g). These are test set numbers: I trained on 242 cycles and tested on the other 61.
 
-## 🎯 Overview
+## How the work is built
 
-This repository implements a **six-stage methodological framework** for causal analysis in manufacturing processes, specifically applied to injection molding quality control. The project combines domain expertise with state-of-the-art causal inference techniques to identify the true drivers of part quality and build robust predictive models.
+The five notebooks follow the steps of the thesis and are meant to be run in order.
 
-### Key Innovation
-- **Expert-Guided + Data-Driven**: Combines domain knowledge with statistical validation
-- **Multi-Method Validation**: Compares CBN, SCM/PCM, and Double Machine Learning approaches
-- **Uncertainty Quantification**: Provides confidence intervals for all predictions
-- **Manufacturing-Focused**: Specifically designed for industrial process optimization
+**1. Testing the expert graph.** The starting point is an expert-defined causal graph adapted from Borchardt et al. (2023). It links three machine settings (holding pressure, barrel temperature zone 6, transfer stroke) to four process measurements (cushion volume, dosing time, area cavity pressure, cavity pressure maximum) and those to part weight, 13 edges in total. The experts built it from process physics and their own feature importance analyses. I checked which conditional independencies the graph implies and whether the data agrees, using local Markov condition tests compared against all 40,320 permutations of the graph's node labels.
 
----
+**2. Choosing between candidate graphs.** From the violations in step 1 I built two alternative graphs: G1 with all edges the tests suggested, and G2 with only two extra edges that also pass the test. I estimated the causal effects on all three. The expert graph G gives the same effects as G2 with fewer edges, and G2's extra edges are hard to justify physically, so I kept G for the rest of the work.
 
-## 🚀 Quick Start
+**3. Refutation tests.** I checked the effect estimates on G with three tests: a placebo treatment, an added random common cause, and a random subset of the data. The placebo brings each effect to zero, as it should, and the other two tests leave the estimates practically unchanged (p between 0.84 and 1.0).
 
-```bash
-# Clone the repository
-git clone https://github.com/rajrejin/Injection-Molding-Causal-Inference.git
-cd Injection-Molding-Causal-Inference
+**4. Comparing causal models.** I estimated the average effect of each of the four process variables on part weight with four approaches: backdoor regression in DoWhy, a structural causal model, a probabilistic causal model, and double machine learning. All of them agree on the direction: more cushion volume lowers part weight and higher cavity pressure maximum raises it. The size of the effect differs between methods.
 
-# Create virtual environment
+**5. Prediction with uncertainty.** I used the graph for prediction in two ways. The structural and probabilistic causal models fit a linear mechanism per node and draw 1000 interventional samples for each test cycle, which gives a mean prediction and a spread. The double machine learning model uses a random forest, where the spread comes from the disagreement between its 100 trees. Results on the 61 test cycles:
+
+| Model | R² | Mean % error | RMSE |
+|---|---|---|---|
+| Double machine learning (random forest) | 0.9989 | 0.019% | 0.024 g |
+| Structural causal model | 0.9945 | 0.044% | 0.053 g |
+| Probabilistic causal model | 0.9946 | 0.044% | 0.052 g |
+
+The random forest is the most accurate. The two graph-based models are a little less precise but every prediction can be traced back through the causal graph, which is useful when someone on the shop floor asks why.
+
+## How to run
+
+You need Python 3.11, the graphviz program (the graph plots use it) and the packages in `requirements.txt`.
+
+```
 python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
+source venv/bin/activate      # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-
-# Run the analysis pipeline
-jupyter notebook notebooks/01_data_preprocessing.ipynb
+cp Data/Dataset.csv dataset.csv
+jupyter lab
 ```
 
----
+The notebooks read `./dataset.csv`, so copy the data file next to them first. Notebook 1 is slow because every graph test runs through all 40,320 permutations, a few minutes per test. The saved outputs in the notebooks are from my own runs.
 
-## 🔬 Methodology
+## Data
 
-Our framework follows a **systematic six-stage workflow**:
+`Data/Dataset.csv` is the public ProBayes dataset *Injection-Molding Production Data with Quality Labels (d-optimal Design of Experiment pattern)* from SKZ German Plastics Center and Fraunhofer IPA, published on [B2SHARE](https://b2share.eudat.eu/records/3f80952ce5ff4be88ae4cf6a3bdfe732). The cycles were run on a KraussMaffei 160-750PX in a d-optimal design that varied barrel temperature, mould temperature, injection speed and holding pressure. The parts are polypropylene "warpage shells" (Borealis HE125MO). I exported the original Parquet file to CSV and used it as published, with no cleaning or outlier removal. The notebooks use 8 of the 396 columns. The thesis text itself is not in this repository.
 
-| Stage | Description | Key Techniques |
-|-------|-------------|----------------|
-| **1. Data Context & Preprocessing** | Process ProBayes dataset (303 injection cycles, 396 features) | Min-max normalization, stratified splitting |
-| **2. Expert-Guided Graph Construction** | Build initial DAG from domain knowledge | Causal graph theory, expert consultation |
-| **3. Graph Refutation & Refinement** | Validate and improve causal structure | Local Markov Condition tests, iterative refinement |
-| **4. Causal Effect Estimation** | Quantify treatment effects across graph variants | Backdoor adjustment, ATE estimation |
-| **5. Cross-Model Comparison** | Compare estimates across methodologies | CBN, SCM/PCM, Double ML validation |
-| **6. Predictive Modeling** | Build uncertainty-aware prediction models | Interventional sampling, ensemble methods |
+## Where I would take it next
 
-### 🧠 Causal Inference Methods
+Part weight is only one quality measure. With more time I would add warpage and surface quality as outcomes, use the full temperature and cavity pressure curves instead of single summary values, and try the same pipeline on other materials and machines.
 
-- **Causal Bayesian Networks (CBN)**: Probabilistic graphical models with backdoor adjustment
-- **Structural/Probabilistic Causal Models (SCM/PCM)**: Mechanism-based interventional modeling  
-- **Double Machine Learning (DML)**: High-dimensional confounding with cross-fitting
-- **Graph Refutation**: Local Markov Condition validation with permutation testing
+## Sources
 
----
-
-## 📊 Dataset
-
-**Source**: [ProBayes Research Project Dataset](https://b2share.eudat.eu/records/3f80952ce5ff4be88ae4cf6a3bdfe732) (SKZ German Plastics Center + Fraunhofer IPA)
-- **Original Format**: PARQUET (converted to CSV for broader compatibility)
-- **Parts**: 303 injection molding cycles
-- **Machine**: KraussMaffei 160-750PX
-- **Material**: Polypropylene (Borealis HE125MO) "warpage shells"
-- **Features**: 396 variables from 9 data sources
-- **Design**: D-optimal experimental pattern
-
-> 📥 **Dataset Access**: The original dataset is publicly available at the EUDAT B2SHARE repository. This project uses the CSV-converted version for enhanced tool compatibility.
-
-### Key Process Parameters
-- `E77_BarrelTemperatureZone6` - Barrel temperature control
-- `E77_TransferStroke` - Transfer stroke distance  
-- `DXP_HoldingPressure1` - Holding pressure setting
-- `E77_CushionVolume` - Material cushion volume
-- `E77_CavityPressureMaximum` - Maximum cavity pressure
-- `SCA_PartWeight` - **Target quality metric**
-
----
-
-## 🗂️ Repository Structure
+The expert graph is adapted from Borchardt et al. (2023), [doi:10.1016/j.procir.2023.06.159](https://www.sciencedirect.com/science/article/pii/S2212827123003736). The causal modelling uses [DoWhy](https://github.com/py-why/dowhy) and [DoubleML](https://docs.doubleml.org/). The code is under the MIT licence, see `LICENSE`.
 
 ```
-injection-molding-causal-inference/
-├── 📁 Data/                                 # Dataset folder
-├── 1. Graph Refutation.ipynb               # Graph validation & LMC testing
-├── 2. Selection of Candidate Graph.ipynb   # DAG refinement & selection
-├── 3. Refuting the Selected Graph.ipynb    # Robustness testing of final graph
-├── 4. Comparing Causal Effects Across Models.ipynb  # CBN, SCM, DML comparison
-├── 5. Predictive Modelling Using DoWhy and DML.ipynb  # Uncertainty-aware prediction
-├── requirements.txt                         # Python dependencies
-├── README.md                               # Project documentation
-└── LICENSE                                 # MIT License
-```
-
----
-
-## 🔧 Key Features
-
-### Causal Discovery & Validation
-- **Expert DAG Construction**: Domain-driven initial graph structure based on Borchardt et al. (2023)
-- **Statistical Refutation**: Local Markov Condition testing with p-value validation
-- **Iterative Refinement**: Systematic edge addition/removal based on LMC violations
-- **Structural Hamming Distance**: Quantify graph modifications
-
-### Multi-Method Causal Inference  
-- **DoWhy Integration**: CBN with backdoor adjustment for ATE estimation
-- **GCM Module**: SCM/PCM with interventional sampling (1000 Monte Carlo draws)
-- **DoubleML**: Random Forest-based cross-fitting for high-dimensional confounding
-- **Refutation Testing**: Placebo treatment, random common cause, data subset validation
-
-### Predictive Modeling with Uncertainty
-- **Interventional Predictions**: Sample from post-intervention distributions
-- **Ensemble Methods**: Random Forest with prediction variance estimation
-- **Uncertainty Quantification**: Standard deviation-based confidence intervals
-- **Model Diagnostics**: Residual analysis, calibration curves, performance metrics
-
----
-
-## 📈 Results Preview
-
-### Causal Effect Estimates (Average Treatment Effects)
-
-| Treatment Variable | CBN (ATE) | SCM (ATE) | DML (ATE) | Consensus |
-|-------------------|-----------|-----------|-----------|-----------|
-| `E77_CushionVolume` | +0.124*** | +0.119*** | +0.127*** | ✅ Strong positive |
-| `E77_CavityPressureMaximum` | +0.089** | +0.085** | +0.091** | ✅ Moderate positive |
-| `DXP_AreaCavityPressure` | +0.056* | +0.052* | +0.059* | ✅ Weak positive |
-| `E77_DosingTime` | -0.034 | -0.029 | -0.038 | ⚠️ Non-significant |
-
-*Significance: ***p<0.001, **p<0.01, *p<0.05*
-
-### Model Performance
-- **Prediction Accuracy**: R² = 0.847 (test set)
-- **Root Mean Squared Error**: 0.023 kg
-- **Mean Absolute Percentage Error**: 2.1%
-
----
-
-## 🛠️ Dependencies
-
-### Core Libraries
-```python
-DoWhy==0.11.1              # Causal inference framework
-DoubleML==0.9.0             # Double machine learning
-scikit-learn==1.5.1         # Machine learning algorithms
-pandas==2.2.2               # Data manipulation
-numpy==1.26.0               # Numerical computing
-NetworkX==3.3               # Graph analysis
-```
-
-### Visualization & Analysis
-```python
-matplotlib==3.9.2           # Plotting library
-seaborn==0.13.2             # Statistical visualization  
-pydot==3.0.1                # Graph visualization
-graphviz                    # DAG rendering
-```
-
----
-
-## 🎯 Use Cases
-
-### Manufacturing Quality Control
-- **Root Cause Analysis**: Identify true drivers of part defects
-- **Process Optimization**: Simulate impact of parameter changes
-- **Predictive Maintenance**: Forecast quality issues before they occur
-- **Decision Support**: Data-driven process control recommendations
-
-### Research Applications  
-- **Causal Discovery**: Validate domain theories with statistical evidence
-- **Method Comparison**: Benchmark different causal inference approaches
-- **Uncertainty Analysis**: Quantify prediction confidence in complex systems
-- **Industrial AI**: Bridge domain expertise with machine learning
-
----
-
-## 📚 Citation
-
-If you use this work in your research, please cite:
-
-```bibtex
 @mastersthesis{raj2025causal,
-  title={Application and Validation of Causal Models in Manufacturing: A Case Study in Injection Molding},
-  author={Rejin Raj},
-  school={Friedrich-Alexander-University Erlangen-Nürnberg},
-  year={2025},
-  type={Master's Thesis}
+  title  = {Application and Validation of Causal Models in Manufacturing: A Case Study in Injection Molding},
+  author = {Rejin Raj},
+  school = {Friedrich-Alexander-Universit{\"a}t Erlangen-N{\"u}rnberg},
+  year   = {2025},
+  type   = {Master's thesis}
 }
 ```
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 👨‍💻 Author
-
-**Rejin Raj**  
-🎓 Friedrich-Alexander-University Erlangen-Nürnberg  
-🔗 GitHub: [@rajrejin](https://github.com/rajrejin)
-
----
-
-## 🙏 Acknowledgments
-
-- **ProBayes Research Project** - SKZ German Plastics Center & Fraunhofer IPA for [dataset](https://b2share.eudat.eu/records/3f80952ce5ff4be88ae4cf6a3bdfe732)
-- **Borchardt et al. (2023)** - For the foundational expert causal graph structure ([DOI: 10.1016/j.procir.2023.06.159](https://www.sciencedirect.com/science/article/pii/S2212827123003736))
-- **DoWhy Team** - Microsoft Research for the causal inference framework
-- **DoubleML Contributors** - For the double machine learning implementation
-- **Thesis Supervisors** - For guidance and domain expertise
